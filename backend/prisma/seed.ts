@@ -17,7 +17,7 @@ async function main() {
   console.log('Creating Settings...');
   const settingsData = [
     { key: 'InstituteName', value: 'Inspire Educational Academy', group: 'General', description: 'Name of the institute' },
-    { key: 'InstituteEmail', value: 'info@inspireacademy.edu.in', group: 'General', description: 'Contact email' },
+    { key: 'InstituteEmail', value: 'inspireeducationalacademy.mvs@gmail.com', group: 'General', description: 'Contact email' },
     { key: 'InstitutePhone', value: '+91 80 4123 5678', group: 'General', description: 'Contact phone' },
     { key: 'ThemeColor', value: '#4f46e5', group: 'UI', description: 'Primary theme color' },
   ];
@@ -50,11 +50,12 @@ async function main() {
   const admin = await prisma.user.upsert({
     where: { username: 'admin@inspire123' },
     update: {
-      password: adminHashedPassword
+      password: adminHashedPassword,
+      email: 'inspireeducationalacademy.mvs@gmail.com'
     },
     create: {
       username: 'admin@inspire123',
-      email: 'admin@inspireacademy.edu.in',
+      email: 'inspireeducationalacademy.mvs@gmail.com',
       password: adminHashedPassword,
       role: Role.ADMIN,
     }
@@ -144,7 +145,7 @@ async function main() {
   console.log('╠══════════════════════════════════════════════╣');
   console.log('║                                              ║');
   console.log('║   Admin Username : admin@inspire123          ║');
-  console.log('║   Admin Password : password123               ║');
+  console.log('║   Admin Password : Inspire@2018               ║');
   console.log('║                                              ║');
   console.log('║   Academic Year  : 2026-2027                 ║');
   console.log('║   Holidays Seeded: 7 National Days/Events    ║');

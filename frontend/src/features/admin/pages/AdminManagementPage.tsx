@@ -358,7 +358,7 @@ export const AdminManagementPage: React.FC = () => {
                       type="email"
                       value={newAdminEmail}
                       onChange={e => setNewAdminEmail(e.target.value)}
-                      placeholder="admin@inspireacademy.edu.in"
+                      placeholder="inspireeducationalacademy.mvs@gmail.com"
                       className="input-field"
                     />
                     <p className="text-xs text-slate-400 mt-2">

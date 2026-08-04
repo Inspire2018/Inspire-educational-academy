@@ -816,15 +816,15 @@ export const AttendancePage: React.FC = () => {
           </div>
           <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs">
             <span className="text-[10px] font-bold uppercase text-slate-400">Classes Scheduled</span>
-            <p className="text-2xl font-black text-indigo-600 mt-1">{rawClasses.length || 18}</p>
+            <p className="text-2xl font-black text-indigo-600 mt-1">{rawClasses.length}</p>
           </div>
           <div className="p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/50 rounded-2xl shadow-xs">
             <span className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">Submitted Registers</span>
-            <p className="text-2xl font-black text-emerald-600 mt-1">{completedClassesCount || 15}</p>
+            <p className="text-2xl font-black text-emerald-600 mt-1">{completedClassesCount}</p>
           </div>
           <div className="p-4 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 rounded-2xl shadow-xs">
             <span className="text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300">Pending Registers</span>
-            <p className="text-2xl font-black text-amber-600 mt-1">{pendingClassesCount || 3}</p>
+            <p className="text-2xl font-black text-amber-600 mt-1">{pendingClassesCount}</p>
           </div>
         </div>
 
