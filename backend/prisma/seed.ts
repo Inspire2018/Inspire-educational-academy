@@ -43,15 +43,19 @@ async function main() {
     }
   });
 
+  const adminHashedPassword = await bcrypt.hash('Inspire@2018', 12);
+
   // ── Primary Admin ────────────────────────────────────
   console.log('Creating Primary Admin...');
   const admin = await prisma.user.upsert({
     where: { username: 'admin@inspire123' },
-    update: {},
+    update: {
+      password: adminHashedPassword
+    },
     create: {
       username: 'admin@inspire123',
       email: 'admin@inspireacademy.edu.in',
-      password: hashedPassword,
+      password: adminHashedPassword,
       role: Role.ADMIN,
     }
   });
