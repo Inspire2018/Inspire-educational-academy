@@ -644,7 +644,7 @@ export const SettingsDashboard: React.FC = () => {
                     type="email"
                     disabled={!isAdmin}
                     value={localValues.instituteEmail || ''}
-                    placeholder="contact@inspire.edu.in"
+                    placeholder="inspireeducationalacademy.mvs@gmail.com"
                     onChange={(e) => handleChange('instituteEmail', e.target.value)}
                     className="input-field disabled:opacity-60 disabled:bg-slate-100 dark:disabled:bg-slate-800"
                   />

@@ -84,7 +84,7 @@ function App() {
 
                   {/* Academics Routes */}
                   <Route path="academics/academic-years" element={<ProtectedRoute requiredRoles={['ADMIN']}><AcademicYearsPage /></ProtectedRoute>} />
-                  <Route path="academics/calendar" element={<ProtectedRoute requiredRoles={['ADMIN']}><AcademicCalendarPage /></ProtectedRoute>} />
+                  <Route path="academics/calendar" element={<AcademicCalendarPage />} />
                   <Route path="academics/classes" element={<ProtectedRoute requiredRoles={['ADMIN']}><ClassesPage /></ProtectedRoute>} />
                   <Route path="academics/teacher-assignment" element={<ProtectedRoute requiredRoles={['ADMIN']}><TeacherAssignmentPage /></ProtectedRoute>} />
                   <Route path="academics/time-slots" element={<ProtectedRoute requiredRoles={['ADMIN']}><TimeSlotsPage /></ProtectedRoute>} />

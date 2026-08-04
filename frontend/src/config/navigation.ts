@@ -38,7 +38,7 @@ export const NAVIGATION_CONFIG: NavGroup[] = [
     items: [
       { label: 'Institution Settings', path: '/settings', icon: Settings, role: ADMIN_ONLY },
       { label: 'Academic Year', path: '/academics/academic-years', icon: Calendar, role: ADMIN_ONLY },
-      { label: 'Academic Calendar', path: '/academics/calendar', icon: CalendarCheck, role: ADMIN_ONLY },
+      { label: 'Academic Calendar', path: '/academics/calendar', icon: CalendarCheck, role: ALL_ROLES },
       { label: 'Classes', path: '/academics/classes', icon: BookOpenCheck, role: ADMIN_ONLY },
       { label: 'Subjects', path: '/academics/subjects', icon: BookOpen, role: ADMIN_ONLY },
       { label: 'Faculty Directory', path: '/teachers', icon: UserCog, role: ADMIN_ONLY },
