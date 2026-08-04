@@ -1,0 +1,55 @@
+{
+    "keep": {
+        "days": true,
+        "amount": 14
+    },
+    "auditLog": "logs\\.4d2337656df19d4661401eeb82570507e0fe59a7-audit.json",
+    "files": [
+        {
+            "date": 1784968898348,
+            "name": "logs\\application-2026-07-25.log",
+            "hash": "d4803a272b15048772efa58574a8851840c0403089629af51ac09968ece65c9d"
+        },
+        {
+            "date": 1785256971850,
+            "name": "logs\\application-2026-07-28.log",
+            "hash": "f981198a2838b152f318c30765c9f3b9492bc2626dd88d4bc23f971f932f39b4"
+        },
+        {
+            "date": 1785315836418,
+            "name": "logs\\application-2026-07-29.log",
+            "hash": "abfc9f7356a9425fbe174dfce4a3e6b2eae38329aadefb351eeb52759b40c09b"
+        },
+        {
+            "date": 1785419846724,
+            "name": "logs\\application-2026-07-30.log",
+            "hash": "6e9ff7d25d939f7182002887bde9a83a14dc3b33e570139bbe8ffec0251b9478"
+        },
+        {
+            "date": 1785502033870,
+            "name": "logs\\application-2026-07-31.log",
+            "hash": "0daec420ff0a8ad09345cfa575a43cff3eb22bd418a2133689c9d2b6cec97a33"
+        },
+        {
+            "date": 1785522741804,
+            "name": "logs\\application-2026-08-01.log",
+            "hash": "f0268217c6e9265fca62c6264b0dc4e00aa5400e71b4d6dca7f42318e234a0e4"
+        },
+        {
+            "date": 1785653760707,
+            "name": "logs\\application-2026-08-02.log",
+            "hash": "0ece43361b059fc7987ecb9ca62acab4c0b50d1284f7ebc498bfc27589262d39"
+        },
+        {
+            "date": 1785774154211,
+            "name": "logs\\application-2026-08-03.log",
+            "hash": "7a03d9cfe65344575ff60ff73f0f2eaceab70fbc2b67b2deeebd6da121b52ffc"
+        },
+        {
+            "date": 1785845000233,
+            "name": "logs\\application-2026-08-04.log",
+            "hash": "50ef65e08b5fb30d7f7e8ad7fbf473f8b7240eb0fc4de6e8390ccf35bdd14b55"
+        }
+    ],
+    "hashType": "sha256"
+}

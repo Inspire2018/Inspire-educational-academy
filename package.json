@@ -1,0 +1,21 @@
+{
+  "name": "campus-management-erp",
+  "version": "1.0.0",
+  "description": "Campus Management System ERP",
+  "private": true,
+  "scripts": {
+    "docker": "docker compose up -d db redis",
+    "docker:down": "docker compose down",
+    "install:all": "npm install --legacy-peer-deps && cd backend && npm install --legacy-peer-deps && cd ../frontend && npm install --legacy-peer-deps",
+    "setup": "npm run docker && node scripts/setup.js",
+    "dev": "concurrently \"cd backend && npm run dev\" \"cd frontend && npm run dev\"",
+    "build": "cd backend && npm run build && cd ../frontend && npm run build",
+    "test": "cd backend && npm test && cd ../frontend && npm test",
+    "lint": "cd backend && npm run lint && cd ../frontend && npm run lint",
+    "seed": "cd backend && npx prisma db seed",
+    "reset-db": "cd backend && npx prisma migrate reset --force"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}
