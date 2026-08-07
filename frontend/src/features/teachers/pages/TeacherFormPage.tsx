@@ -235,9 +235,9 @@ export const TeacherFormPage: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <Input name="firstName" label="First Name *" placeholder="John" />
-                  <Input name="lastName" label="Last Name *" placeholder="Doe" />
-                  <Input name="email" label="Email Address *" type="email" placeholder="john.doe@school.com" />
+                  <Input name="firstName" label="First Name *" placeholder="Mohammed" />
+                  <Input name="lastName" label="Last Name *" placeholder="Imran" />
+                  <Input name="email" label="Email Address *" type="email" placeholder="mohammed.imran@gmail.com" />
                   <Input name="phone" label="Phone Number *" placeholder="+91 9876543210" />
                   <Input name="qualification" label="Qualification (Optional)" placeholder="M.Sc. Mathematics" />
                   <Input name="experience" label="Experience (Optional)" placeholder="5 years" />

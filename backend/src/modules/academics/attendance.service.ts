@@ -664,4 +664,200 @@ export class AttendanceService {
 
     return reportRows;
   }
+
+  static async getOfficialReport(query: {
+    academicYearId?: string;
+    classId: string;
+    subjectId?: string;
+    startDateStr: string;
+    endDateStr: string;
+  }) {
+    const { academicYearId, classId, subjectId, startDateStr, endDateStr } = query;
+
+    if (!classId || !startDateStr || !endDateStr) {
+      throw new AppError(400, 'VALIDATION_001', 'Class, Start Date, and End Date are required.');
+    }
+
+    const classRecord = await prisma.class.findUnique({
+      where: { id: classId },
+      include: { academicYear: true }
+    });
+    if (!classRecord) {
+      throw new AppError(404, 'NOT_FOUND_001', 'Selected Class not found.');
+    }
+
+    if (academicYearId && classRecord.academicYearId !== academicYearId) {
+      throw new AppError(400, 'VALIDATION_001', 'Selected Class does not belong to the selected Academic Year.');
+    }
+
+    const [sYear, sMonth, sDay] = startDateStr.split('-').map(Number);
+    const [eYear, eMonth, eDay] = endDateStr.split('-').map(Number);
+
+    const startDate = new Date(Date.UTC(sYear, sMonth - 1, sDay, 0, 0, 0, 0));
+    const endDate = new Date(Date.UTC(eYear, eMonth - 1, eDay, 23, 59, 59, 999));
+
+    if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+      throw new AppError(400, 'VALIDATION_001', 'Invalid Date Range.');
+    }
+
+    let targetSubjectName = 'ALL SUBJECTS';
+    let subjectFilter: any = {};
+
+    if (subjectId && subjectId !== 'ALL') {
+      const classSub = await prisma.classSubject.findFirst({
+        where: {
+          classId,
+          OR: [
+            { id: subjectId },
+            { subjectId: subjectId }
+          ]
+        },
+        include: { subject: true }
+      });
+      if (classSub) {
+        targetSubjectName = classSub.subject.name;
+        subjectFilter = {
+          OR: [
+            { classSubjectId: classSub.id },
+            { classSubject: { subjectId: classSub.subjectId } }
+          ]
+        };
+      } else {
+        const directSub = await prisma.subject.findUnique({ where: { id: subjectId } });
+        if (directSub) {
+          targetSubjectName = directSub.name;
+          subjectFilter = {
+            classSubject: { subjectId: directSub.id }
+          };
+        }
+      }
+    }
+
+    const sessions = await prisma.attendanceSession.findMany({
+      where: {
+        classId,
+        date: { gte: startDate, lte: endDate },
+        ...subjectFilter
+      },
+      select: { id: true }
+    });
+
+    const sessionIds = sessions.map(s => s.id);
+
+    if (sessionIds.length === 0) {
+      return {
+        meta: {
+          academicYearName: classRecord.academicYear?.name || 'Session',
+          className: classRecord.name,
+          subjectName: targetSubjectName,
+          startDate: startDateStr,
+          endDate: endDateStr,
+          totalConductedSessions: 0,
+          generatedAt: new Date().toISOString()
+        },
+        rows: []
+      };
+    }
+
+    const entries = await prisma.attendanceEntry.findMany({
+      where: {
+        sessionId: { in: sessionIds }
+      },
+      include: {
+        student: true
+      }
+    });
+
+    const enrollments = await prisma.studentEnrollment.findMany({
+      where: { classId, student: { deletedAt: null } },
+      include: { student: true },
+      orderBy: [{ rollNumber: 'asc' }]
+    });
+
+    const enrolledStudents = await prisma.studentProfile.findMany({
+      where: {
+        enrollments: { some: { classId } },
+        deletedAt: null
+      },
+      include: {
+        enrollments: { where: { classId } }
+      },
+      orderBy: [{ firstName: 'asc' }]
+    });
+
+    const studentMap = new Map<string, { id: string; admissionNumber: string; rollNumber: string; name: string }>();
+
+    enrollments.forEach((en, idx) => {
+      if (en.student && !studentMap.has(en.studentId)) {
+        studentMap.set(en.studentId, {
+          id: en.studentId,
+          admissionNumber: en.student.admissionNumber,
+          rollNumber: en.rollNumber || String(idx + 1),
+          name: `${en.student.firstName} ${en.student.lastName}`.trim()
+        });
+      }
+    });
+
+    enrolledStudents.forEach((st, idx) => {
+      if (!studentMap.has(st.id)) {
+        studentMap.set(st.id, {
+          id: st.id,
+          admissionNumber: st.admissionNumber,
+          rollNumber: st.enrollments[0]?.rollNumber || String(studentMap.size + 1),
+          name: `${st.firstName} ${st.lastName}`.trim()
+        });
+      }
+    });
+
+    entries.forEach((e) => {
+      if (e.student && !studentMap.has(e.studentId)) {
+        studentMap.set(e.studentId, {
+          id: e.studentId,
+          admissionNumber: e.student.admissionNumber,
+          rollNumber: String(studentMap.size + 1),
+          name: `${e.student.firstName} ${e.student.lastName}`.trim()
+        });
+      }
+    });
+
+    const studentList = Array.from(studentMap.values());
+
+    const rows = studentList.map((st, idx) => {
+      const studentEntries = entries.filter(e => e.studentId === st.id);
+
+      const presentCount = studentEntries.filter(e => e.status === 'PRESENT').length;
+      const absentCount = studentEntries.filter(e => e.status === 'ABSENT').length;
+      const lateCount = studentEntries.filter(e => e.status === 'LATE').length;
+      const totalClasses = sessionIds.length;
+      const attended = presentCount + lateCount;
+
+      const percentage = totalClasses > 0 ? parseFloat(((attended / totalClasses) * 100).toFixed(2)) : 0;
+
+      return {
+        slNo: idx + 1,
+        studentId: st.id,
+        admissionNumber: st.admissionNumber,
+        rollNumber: st.rollNumber || String(idx + 1),
+        studentName: st.name,
+        presentCount,
+        absentCount,
+        lateCount,
+        totalClasses,
+        percentage
+      };
+    });
+
+    return {
+      meta: {
+        academicYearName: classRecord.academicYear?.name || 'Session',
+        className: classRecord.name,
+        subjectName: targetSubjectName,
+        startDate: startDateStr,
+        endDate: endDateStr,
+        totalConductedSessions: sessionIds.length,
+        generatedAt: new Date().toISOString()
+      },
+      rows
+    };
+  }
 }

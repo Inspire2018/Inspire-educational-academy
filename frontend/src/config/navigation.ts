@@ -41,7 +41,7 @@ export const NAVIGATION_CONFIG: NavGroup[] = [
       { label: 'Academic Calendar', path: '/academics/calendar', icon: CalendarCheck, role: ALL_ROLES },
       { label: 'Classes', path: '/academics/classes', icon: BookOpenCheck, role: ADMIN_ONLY },
       { label: 'Subjects', path: '/academics/subjects', icon: BookOpen, role: ADMIN_ONLY },
-      { label: 'Faculty Directory', path: '/teachers', icon: UserCog, role: ADMIN_ONLY },
+      { label: 'Teacher Directory', path: '/teachers', icon: UserCog, role: ADMIN_ONLY },
       { label: 'Teacher Assignment', path: '/academics/teacher-assignment', icon: UserCheck, role: ADMIN_ONLY },
     ]
   },

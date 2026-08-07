@@ -287,9 +287,9 @@ export const StudentFormPage: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <Input name="firstName" label="First Name *" placeholder="Rahul" />
-                  <Input name="lastName" label="Last Name *" placeholder="Kumar" />
-                  <Input name="email" label="Student Email (Optional)" type="email" placeholder="student@school.com" />
+                  <Input name="firstName" label="First Name *" placeholder="Mohammed" />
+                  <Input name="lastName" label="Last Name *" placeholder="Imran" />
+                  <Input name="email" label="Student Email (Optional)" type="email" placeholder="mohammed.imran@gmail.com" />
                   <Input name="dateOfBirth" label="Date of Birth *" type="date" />
                   <Input name="aadhaarNumber" label="Aadhaar Number (Optional)" placeholder="1234 5678 9012" />
                   
@@ -352,8 +352,8 @@ export const StudentFormPage: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <Input name="fatherName" label="Father's Name *" placeholder="Ravi Kumar" />
-                  <Input name="motherName" label="Mother's Name *" placeholder="Anita Kumar" />
+                  <Input name="fatherName" label="Father's Name *" placeholder="Mohammed Naseem" />
+                  <Input name="motherName" label="Mohalla / Masjid *" placeholder="e.g. Mohalla Market / Jama Masjid" />
                   <Input name="parentPhone" label="Parent Primary Phone *" placeholder="+91 9876543210" />
                 </div>
                 <div className="mt-6">

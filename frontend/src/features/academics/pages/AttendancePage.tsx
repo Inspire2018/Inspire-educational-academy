@@ -12,6 +12,8 @@ import {
   ChevronRight, ArrowLeft, Printer, Download, FileText, FileSpreadsheet, CheckCircle, AlertCircle, Edit3, Shield, Ban
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useAcademicYearContext } from '../../../contexts/AcademicYearContext';
+import { exportMasterReportToExcel } from '../../../utils/excelExport';
 
 const formatTimeTo12Hour = (time24?: string) => {
   if (!time24) return '';
@@ -42,10 +44,125 @@ export const AttendancePage: React.FC = () => {
   const isStudent = user?.role === 'STUDENT';
   const isParent = user?.role === 'PARENT';
 
+  const { selectedAcademicYearId, selectedAcademicYear } = useAcademicYearContext();
+
   // Admin Active Tab: 'DASHBOARD' or 'REPORTS'
   const [adminTab, setAdminTab] = useState<'DASHBOARD' | 'REPORTS'>('DASHBOARD');
-  const [reportMonth, setReportMonth] = useState(() => new Date().toISOString().slice(0, 7));
+
+  // Raw Classes Query
+  const { data: rawClassesQueryData = [] } = useQuery({
+    queryKey: ['classes'],
+    queryFn: fetchClasses
+  });
+  const rawClasses = Array.isArray(rawClassesQueryData) ? rawClassesQueryData : (rawClassesQueryData?.data || []);
+
+  const reportClasses = useMemo(() => {
+    if (!selectedAcademicYearId) return rawClasses;
+    return rawClasses.filter((c: any) => c.academicYearId === selectedAcademicYearId || !c.academicYearId);
+  }, [rawClasses, selectedAcademicYearId]);
+
   const [reportClassId, setReportClassId] = useState('');
+  const [reportSubjectId, setReportSubjectId] = useState('ALL');
+
+  const [reportStartDate, setReportStartDate] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+  });
+  const [reportEndDate, setReportEndDate] = useState(() => new Date().toISOString().slice(0, 10));
+
+  // Subjects Query & availableReportSubjects for class subject filter
+  const { data: allSubjectsQueryData = [] } = useQuery({
+    queryKey: ['subjects'],
+    queryFn: async () => {
+      const res = await apiClient.get('/subjects');
+      const d = res.data?.data ?? res.data;
+      return Array.isArray(d) ? d : [];
+    }
+  });
+
+  const availableReportSubjects = useMemo(() => {
+    if (!reportClassId) return [];
+    return allSubjectsQueryData.filter((s: any) =>
+      Array.isArray(s.classSubjects) && s.classSubjects.some((cs: any) => cs.classId === reportClassId)
+    );
+  }, [allSubjectsQueryData, reportClassId]);
+
+  const [isReportGenerated, setIsReportGenerated] = useState(false);
+
+  // Official Attendance Report Query
+  const { data: officialReportQuery, isLoading: isLoadingOfficialReport, refetch: refetchOfficialReport } = useQuery({
+    queryKey: ['official-attendance-report', selectedAcademicYearId, reportClassId, reportSubjectId, reportStartDate, reportEndDate],
+    queryFn: async () => {
+      const res = await apiClient.get('/attendance/official-report', {
+        params: {
+          academicYearId: selectedAcademicYearId,
+          classId: reportClassId,
+          subjectId: reportSubjectId,
+          startDate: reportStartDate,
+          endDate: reportEndDate
+        }
+      });
+      return res.data?.data;
+    },
+    enabled: isAdmin && adminTab === 'REPORTS' && isReportGenerated && Boolean(reportClassId)
+  });
+
+  const handleExportOfficialExcel = () => {
+    if (!officialReportQuery || !officialReportQuery.rows || officialReportQuery.rows.length === 0) {
+      toast.error('No report data available to export.');
+      return;
+    }
+
+    const meta = officialReportQuery.meta;
+    const exportData = officialReportQuery.rows.map((r: any) => ({
+      'Sl No': r.slNo,
+      'Admission No': r.admissionNumber,
+      'Roll No': r.rollNumber,
+      'Student Name': r.studentName,
+      'Present': r.presentCount,
+      'Absent': r.absentCount,
+      'Late': r.lateCount,
+      'Total Conducted Classes': r.totalClasses,
+      'Attendance %': `${r.percentage}%`
+    }));
+
+    exportMasterReportToExcel(
+      exportData,
+      {
+        title: 'STUDENT ATTENDANCE REPORT',
+        academicYear: meta.academicYearName,
+        className: meta.className,
+        statusFilter: `Subject: ${meta.subjectName} | Period: ${meta.startDate} to ${meta.endDate}`,
+        generatedBy: user?.username || 'Administrator'
+      },
+      `Attendance_Report_${meta.className}_${meta.subjectName}_${meta.startDate}_to_${meta.endDate}.xlsx`
+    );
+    toast.success('Excel report exported successfully!');
+  };
+
+  const reportMetrics = useMemo(() => {
+    if (!officialReportQuery || !officialReportQuery.rows) return null;
+    const rows = officialReportQuery.rows;
+    const totalStudents = rows.length;
+    const totalConducted = officialReportQuery.meta?.totalConductedSessions || 0;
+    const totalPresent = rows.reduce((sum: number, r: any) => sum + (r.presentCount || 0), 0);
+    const totalAbsent = rows.reduce((sum: number, r: any) => sum + (r.absentCount || 0), 0);
+    const totalLate = rows.reduce((sum: number, r: any) => sum + (r.lateCount || 0), 0);
+
+    const totalPossible = totalStudents * totalConducted;
+    const overallPercentage = totalPossible > 0
+      ? parseFloat((((totalPresent + totalLate) / totalPossible) * 100).toFixed(2))
+      : 0;
+
+    return {
+      totalStudents,
+      totalConducted,
+      totalPresent,
+      totalAbsent,
+      totalLate,
+      overallPercentage
+    };
+  }, [officialReportQuery]);
 
   // Derive Today's Date & Day Name
   const todayObj = new Date();
@@ -53,22 +170,12 @@ export const AttendancePage: React.FC = () => {
   const dayNames = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'];
   const todayDayOfWeek = dayNames[todayObj.getDay()];
 
-  // ------------------------------------------------------------------
-  // COMMON QUERIES
-  // ------------------------------------------------------------------
-  // 1. Calendar Status Today
+  // Calendar Status Today
   const { data: todayCalendar } = useQuery({
     queryKey: ['calendar-date', dateStr],
     queryFn: async () => (await apiClient.get('/calendar/date', { params: { date: dateStr } })).data.data
   });
   const isNonInstructionalDay = todayCalendar && todayCalendar.dayType !== 'INSTRUCTIONAL';
-
-  // 2. Raw Classes
-  const { data: rawClassesQueryData = [] } = useQuery({
-    queryKey: ['classes'],
-    queryFn: fetchClasses
-  });
-  const rawClasses = Array.isArray(rawClassesQueryData) ? rawClassesQueryData : (rawClassesQueryData?.data || []);
 
   // ------------------------------------------------------------------
   // TEACHER SPECIFIC STATE & LOGIC
@@ -254,52 +361,6 @@ export const AttendancePage: React.FC = () => {
     } catch (error: any) {
       toast.error(error?.response?.data?.message ?? 'Failed to modify attendance register');
     }
-  };
-
-  // Admin Monthly Report Query & CSV Export
-  const { data: adminReportQueryData = [], isLoading: isLoadingAdminReport } = useQuery({
-    queryKey: ['admin-attendance-report', reportMonth, reportClassId],
-    queryFn: async () => {
-      const res = await apiClient.get('/attendance/report', {
-        params: { month: reportMonth, classId: reportClassId || undefined }
-      });
-      const d = res.data?.data ?? res.data;
-      return Array.isArray(d) ? d : [];
-    },
-    enabled: isAdmin && adminTab === 'REPORTS'
-  });
-
-  const adminReportData = Array.isArray(adminReportQueryData) ? adminReportQueryData : [];
-
-  const handleExportExcel = () => {
-    if (!adminReportData || adminReportData.length === 0) {
-      toast.error('No report data available to export.');
-      return;
-    }
-    const headers = ['Sl No', 'Admission No', 'Student Name', 'Class', 'Conducted Sessions', 'Present', 'Absent', 'Late', 'Attendance %', 'Status'];
-    const rows = adminReportData.map((row: any) => [
-      row.slNo,
-      `"${row.admissionNumber || ''}"`,
-      `"${row.studentName || ''}"`,
-      `"${row.className || ''}"`,
-      row.totalConducted,
-      row.presentCount,
-      row.absentCount,
-      row.lateCount,
-      `"${row.percentage}%"`,
-      `"${row.debarStatus}"`
-    ]);
-
-    const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `Monthly_Attendance_Report_${reportMonth}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    toast.success('Monthly Attendance Report exported successfully!');
   };
 
   // ------------------------------------------------------------------
@@ -801,36 +862,35 @@ export const AttendancePage: React.FC = () => {
           </div>
         </div>
 
-        {/* Dashboard Metrics Banner */}
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-          <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs flex flex-col justify-between">
-            <span className="text-[10px] font-bold uppercase text-slate-400">Instructional Date</span>
-            <div className="flex items-center gap-2 mt-1">
-              <input
-                type="date"
-                value={adminDate}
-                onChange={(e) => setAdminDate(e.target.value)}
-                className="input-field py-1 px-2 text-xs font-bold text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 rounded-lg cursor-pointer w-full"
-              />
-            </div>
-          </div>
-          <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs">
-            <span className="text-[10px] font-bold uppercase text-slate-400">Classes Scheduled</span>
-            <p className="text-2xl font-black text-indigo-600 mt-1">{rawClasses.length}</p>
-          </div>
-          <div className="p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/50 rounded-2xl shadow-xs">
-            <span className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">Submitted Registers</span>
-            <p className="text-2xl font-black text-emerald-600 mt-1">{completedClassesCount}</p>
-          </div>
-          <div className="p-4 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 rounded-2xl shadow-xs">
-            <span className="text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300">Pending Registers</span>
-            <p className="text-2xl font-black text-amber-600 mt-1">{pendingClassesCount}</p>
-          </div>
-        </div>
-
         {/* ADMIN TAB 1: DASHBOARD */}
         {adminTab === 'DASHBOARD' && (
           <div className="space-y-6">
+            {/* Dashboard Metrics Banner */}
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+              <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs flex flex-col justify-between">
+                <span className="text-[10px] font-bold uppercase text-slate-400">Instructional Date</span>
+                <div className="flex items-center gap-2 mt-1">
+                  <input
+                    type="date"
+                    value={adminDate}
+                    onChange={(e) => setAdminDate(e.target.value)}
+                    className="input-field py-1 px-2 text-xs font-bold text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 rounded-lg cursor-pointer w-full"
+                  />
+                </div>
+              </div>
+              <div className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs">
+                <span className="text-[10px] font-bold uppercase text-slate-400">Classes Scheduled</span>
+                <p className="text-2xl font-black text-indigo-600 mt-1">{rawClasses.length}</p>
+              </div>
+              <div className="p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/50 rounded-2xl shadow-xs">
+                <span className="text-[10px] font-bold uppercase text-emerald-700 dark:text-emerald-300">Submitted Registers</span>
+                <p className="text-2xl font-black text-emerald-600 mt-1">{completedClassesCount}</p>
+              </div>
+              <div className="p-4 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 rounded-2xl shadow-xs">
+                <span className="text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300">Pending Registers</span>
+                <p className="text-2xl font-black text-amber-600 mt-1">{pendingClassesCount}</p>
+              </div>
+            </div>
             {/* PENDING & SUBMITTED REGISTERS OVERVIEW TABLE */}
             <div className="card overflow-hidden border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
               <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
@@ -850,47 +910,86 @@ export const AttendancePage: React.FC = () => {
                   <Loader2 className="w-8 h-8 text-indigo-600 animate-spin mx-auto" />
                 </div>
               ) : (
-                <div className="overflow-x-auto custom-scrollbar">
-                  <table className="w-full text-xs text-left border-collapse">
-                    <thead>
-                      <tr className="bg-slate-100 dark:bg-slate-800 font-bold uppercase text-[10px] tracking-wider text-slate-600 border-b border-slate-200 dark:border-slate-700">
-                        <th className="px-5 py-3">Class</th>
-                        <th className="px-5 py-3 text-center">Scheduled Periods</th>
-                        <th className="px-5 py-3 text-center">Class Register Status</th>
-                        <th className="px-5 py-3 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-medium">
-                      {Object.values(adminClassSummaryMap).map((cObj) => (
-                        <tr key={cObj.classId} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
-                          <td className="px-5 py-3.5 font-extrabold text-slate-900 dark:text-white text-sm">
-                            {cObj.className}
-                          </td>
-                          <td className="px-5 py-3.5 text-center font-mono font-semibold text-slate-600 dark:text-slate-300">
-                            {cObj.periods.length} Sessions
-                          </td>
-                          <td className="px-5 py-3.5 text-center">
-                            <span className={`px-3 py-1 rounded-xl font-extrabold text-xs inline-flex items-center gap-1 ${
+                <div>
+                  {/* Mobile Card View (block md:hidden) */}
+                  <div className="block md:hidden p-3 space-y-3">
+                    {Object.values(adminClassSummaryMap).map((cObj) => (
+                      <div key={cObj.classId} className="p-4 border border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900 shadow-xs space-y-3">
+                        <div className="flex justify-between items-start gap-2">
+                          <div>
+                            <p className="font-extrabold text-slate-900 dark:text-white text-base">{cObj.className}</p>
+                            <p className="text-xs font-mono font-semibold text-slate-500 mt-0.5">
+                              {cObj.periods.length} Scheduled Sessions
+                            </p>
+                          </div>
+
+                          <div>
+                            <span className={`px-2.5 py-1 rounded-xl font-extrabold text-[10px] inline-flex items-center gap-1 shrink-0 ${
                               cObj.isAllSubmitted
                                 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
                                 : 'bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
                             }`}>
-                              {cObj.isAllSubmitted ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
-                              {cObj.isAllSubmitted ? '✓ Submitted' : 'Pending'}
+                              {cObj.isAllSubmitted ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                              {cObj.isAllSubmitted ? 'Submitted' : 'Pending'}
                             </span>
-                          </td>
-                          <td className="px-5 py-3.5 text-right">
-                            <button
-                              onClick={() => setAdminSelectedClassId(cObj.classId)}
-                              className="px-3.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 rounded-xl font-extrabold text-xs transition-all inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              Inspect Class Register <ChevronRight className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
+                          </div>
+                        </div>
+
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+                          <button
+                            onClick={() => setAdminSelectedClassId(cObj.classId)}
+                            className="w-full py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 rounded-xl font-extrabold text-xs transition-all flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            Inspect Class Register <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Table View (hidden md:block) */}
+                  <div className="hidden md:block overflow-x-auto custom-scrollbar">
+                    <table className="w-full text-xs text-left border-collapse">
+                      <thead>
+                        <tr className="bg-slate-100 dark:bg-slate-800 font-bold uppercase text-[10px] tracking-wider text-slate-600 border-b border-slate-200 dark:border-slate-700">
+                          <th className="px-5 py-3">Class</th>
+                          <th className="px-5 py-3 text-center">Scheduled Periods</th>
+                          <th className="px-5 py-3 text-center">Class Register Status</th>
+                          <th className="px-5 py-3 text-right">Action</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-medium">
+                        {Object.values(adminClassSummaryMap).map((cObj) => (
+                          <tr key={cObj.classId} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors">
+                            <td className="px-5 py-3.5 font-extrabold text-slate-900 dark:text-white text-sm">
+                              {cObj.className}
+                            </td>
+                            <td className="px-5 py-3.5 text-center font-mono font-semibold text-slate-600 dark:text-slate-300">
+                              {cObj.periods.length} Sessions
+                            </td>
+                            <td className="px-5 py-3.5 text-center">
+                              <span className={`px-3 py-1 rounded-xl font-extrabold text-xs inline-flex items-center gap-1 ${
+                                cObj.isAllSubmitted
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                  : 'bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                              }`}>
+                                {cObj.isAllSubmitted ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
+                                {cObj.isAllSubmitted ? '✓ Submitted' : 'Pending'}
+                              </span>
+                            </td>
+                            <td className="px-5 py-3.5 text-right">
+                              <button
+                                onClick={() => setAdminSelectedClassId(cObj.classId)}
+                                className="px-3.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 rounded-xl font-extrabold text-xs transition-all inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                Inspect Class Register <ChevronRight className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               )}
             </div>
@@ -900,120 +999,386 @@ export const AttendancePage: React.FC = () => {
         {/* ADMIN TAB 2: REPORTS */}
         {adminTab === 'REPORTS' && (
           <div className="space-y-6">
-            <div className="card p-6 border border-slate-200 dark:border-slate-800 space-y-4">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <FileText className="w-5 h-5 text-indigo-600" />
-                Generate Official Attendance Reports
-              </h2>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Month *</label>
-                  <input
-                    type="month"
-                    value={reportMonth}
-                    onChange={(e) => setReportMonth(e.target.value)}
-                    className="input-field py-2 text-xs"
-                  />
+            {/* Filter Configuration Header Card */}
+            <div className="card p-6 border border-slate-200 dark:border-slate-800 space-y-5 bg-white dark:bg-slate-900 rounded-2xl shadow-xs print:hidden">
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 bg-indigo-600 text-white rounded-xl shadow-soft">
+                    <FileText className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-900 dark:text-white">Attendance Report</h2>
+                    <p className="text-xs text-slate-500">Configure academic steps to filter institutional attendance records stored in the database.</p>
+                  </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Class Filter</label>
+                <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-400 font-medium">
+                  <span>Home</span> <span>›</span> <span>Attendance</span> <span>›</span> <span className="text-indigo-600 font-bold">Attendance Report</span>
+                </div>
+              </div>
+
+              {/* Sleek Professional 5-Column Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                {/* Academic Year */}
+                <div className="space-y-1">
+                  <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-300">
+                    Academic Year
+                  </label>
+                  <div className="input-field py-2 text-xs font-mono font-bold bg-slate-50 dark:bg-slate-800 text-indigo-900 dark:text-indigo-200 flex items-center justify-between">
+                    <span>{selectedAcademicYear?.name || '2026-2027'}</span>
+                    <span className="text-[9px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-sans font-bold">Active</span>
+                  </div>
+                </div>
+
+                {/* Class */}
+                <div className="space-y-1">
+                  <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-300">
+                    Class
+                  </label>
                   <select
                     value={reportClassId}
-                    onChange={(e) => setReportClassId(e.target.value)}
-                    className="input-field py-2 text-xs"
+                    onChange={(e) => {
+                      setReportClassId(e.target.value);
+                      setReportSubjectId('ALL');
+                    }}
+                    className="input-field py-2 text-xs font-semibold cursor-pointer"
                   >
-                    <option value="">All Classes</option>
-                    {rawClasses.map((c: any) => (
+                    <option value="">-- Select Class --</option>
+                    {reportClasses.map((c: any) => (
                       <option key={c.id} value={c.id}>{c.name}</option>
                     ))}
                   </select>
                 </div>
-              </div>
 
-              <div className="flex flex-wrap items-center gap-3 pt-4 border-t border-slate-200 dark:border-slate-800">
-                <button
-                  onClick={() => window.print()}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl transition-all shadow-soft flex items-center gap-2 cursor-pointer"
-                >
-                  <Printer className="w-4 h-4" /> Print Daily Register Report
-                </button>
-
-                <button
-                  onClick={handleExportExcel}
-                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl transition-all flex items-center gap-2 cursor-pointer"
-                >
-                  <Download className="w-4 h-4" /> Export Monthly Excel Report
-                </button>
-              </div>
-            </div>
-
-            {/* MONTHLY ATTENDANCE REGISTER REPORT TABLE */}
-            <div className="card p-6 border border-slate-200 dark:border-slate-800 space-y-4">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <FileSpreadsheet className="w-5 h-5 text-indigo-600" />
-                  Institutional Monthly Attendance Register ({reportMonth})
-                </h3>
-                <span className="text-xs font-mono font-bold text-indigo-600 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-1 rounded-lg">
-                  Total Records: {adminReportData.length}
-                </span>
-              </div>
-
-              {isLoadingAdminReport ? (
-                <div className="p-16 text-center">
-                  <Loader2 className="w-8 h-8 text-indigo-600 animate-spin mx-auto" />
+                {/* Subject */}
+                <div className="space-y-1">
+                  <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-300">
+                    Subject
+                  </label>
+                  <select
+                    value={reportSubjectId}
+                    onChange={(e) => setReportSubjectId(e.target.value)}
+                    disabled={!reportClassId}
+                    className="input-field py-2 text-xs font-semibold cursor-pointer disabled:bg-slate-100 disabled:cursor-not-allowed"
+                  >
+                    <option value="ALL">ALL SUBJECTS (Combined)</option>
+                    {availableReportSubjects.map((s: any) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
                 </div>
-              ) : adminReportData.length === 0 ? (
-                <div className="p-12 text-center text-slate-400 italic text-xs">
-                  No attendance records available for the selected month and class filter.
+
+                {/* Date Range */}
+                <div className="space-y-1">
+                  <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-300">
+                    Date Range
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="date"
+                      value={reportStartDate}
+                      onChange={(e) => setReportStartDate(e.target.value)}
+                      className="input-field py-1.5 text-[11px] font-mono px-1.5"
+                    />
+                    <input
+                      type="date"
+                      value={reportEndDate}
+                      onChange={(e) => setReportEndDate(e.target.value)}
+                      className="input-field py-1.5 text-[11px] font-mono px-1.5"
+                    />
+                  </div>
                 </div>
-              ) : (
-                <div className="overflow-x-auto custom-scrollbar border border-slate-200 dark:border-slate-800 rounded-xl">
-                  <table className="w-full text-xs text-left border-collapse">
-                    <thead>
-                      <tr className="bg-slate-100/80 dark:bg-slate-800 font-bold uppercase text-[10px] tracking-wider text-slate-600 border-b border-slate-200 dark:border-slate-700">
-                        <th className="px-4 py-3 text-center w-12">#</th>
-                        <th className="px-4 py-3">Admission No</th>
-                        <th className="px-4 py-3">Student Name</th>
-                        <th className="px-4 py-3">Class</th>
-                        <th className="px-4 py-3 text-center">Conducted Sessions</th>
-                        <th className="px-4 py-3 text-center">Present</th>
-                        <th className="px-4 py-3 text-center">Absent</th>
-                        <th className="px-4 py-3 text-center">Late</th>
-                        <th className="px-4 py-3 text-right">Attendance %</th>
-                        <th className="px-4 py-3 text-right">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-medium">
-                      {adminReportData.map((row: any, idx: number) => (
-                        <tr key={row.studentId || idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                          <td className="px-4 py-3.5 text-center font-mono text-slate-400">{row.slNo}</td>
-                          <td className="px-4 py-3.5 font-mono font-bold text-indigo-600">{row.admissionNumber}</td>
-                          <td className="px-4 py-3.5 font-extrabold text-slate-900 dark:text-white">{row.studentName}</td>
-                          <td className="px-4 py-3.5 font-semibold text-slate-600 dark:text-slate-400">{row.className}</td>
-                          <td className="px-4 py-3.5 text-center font-mono font-bold text-slate-700 dark:text-slate-300">{row.totalConducted}</td>
-                          <td className="px-4 py-3.5 text-center font-mono font-bold text-emerald-600">{row.presentCount}</td>
-                          <td className="px-4 py-3.5 text-center font-mono font-bold text-red-600">{row.absentCount}</td>
-                          <td className="px-4 py-3.5 text-center font-mono font-bold text-amber-600">{row.lateCount}</td>
-                          <td className="px-4 py-3.5 text-right font-black text-xs">{row.percentage}%</td>
-                          <td className="px-4 py-3.5 text-right">
-                            <span className={`px-2.5 py-0.5 rounded-full font-black text-[10px] ${
-                              row.percentage >= 75
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
-                                : 'bg-red-100 text-red-800 dark:bg-red-950/40 dark:text-red-300'
-                            }`}>
-                              {row.debarStatus}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+
+                {/* Action */}
+                <div className="space-y-1">
+                  <label className="block text-xs font-extrabold text-slate-700 dark:text-slate-300">
+                    Generate Report
+                  </label>
+                  <button
+                    onClick={() => {
+                      if (!reportClassId) {
+                        toast.error('Please select a Class first.');
+                        return;
+                      }
+                      setIsReportGenerated(true);
+                      refetchOfficialReport();
+                    }}
+                    className="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl transition-all shadow-soft flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" /> Generate Report
+                  </button>
+                </div>
+              </div>
+
+              {/* Action Buttons (Excel & Print) */}
+              {officialReportQuery && officialReportQuery.rows && officialReportQuery.rows.length > 0 && (
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <button
+                    onClick={handleExportOfficialExcel}
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl transition-all shadow-soft flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" /> Export Excel (.xlsx)
+                  </button>
+                  <button
+                    onClick={() => window.print()}
+                    className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4" /> Print Official Report
+                  </button>
                 </div>
               )}
             </div>
+
+            {/* Generated Report View (Screen Only) */}
+            {isReportGenerated && (
+              <div className="space-y-6 print:hidden">
+                {/* KPI Stat Cards Bar */}
+                {reportMetrics && (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                    <div className="card p-3.5 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-2xl flex items-center gap-3">
+                      <div className="p-2.5 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 rounded-xl">
+                        <Users className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold uppercase text-slate-400">Total Students</p>
+                        <p className="text-base font-black text-slate-900 dark:text-white">{reportMetrics.totalStudents}</p>
+                      </div>
+                    </div>
+
+                    <div className="card p-3.5 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-2xl flex items-center gap-3">
+                      <div className="p-2.5 bg-blue-50 dark:bg-blue-950/40 text-blue-600 rounded-xl">
+                        <BookOpen className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold uppercase text-slate-400">Total Classes</p>
+                        <p className="text-base font-black text-slate-900 dark:text-white">{reportMetrics.totalConducted}</p>
+                      </div>
+                    </div>
+
+                    <div className="card p-3.5 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-2xl flex items-center gap-3">
+                      <div className="p-2.5 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 rounded-xl">
+                        <CheckCircle2 className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold uppercase text-slate-400">Present</p>
+                        <p className="text-base font-black text-emerald-600">{reportMetrics.totalPresent}</p>
+                      </div>
+                    </div>
+
+                    <div className="card p-3.5 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-2xl flex items-center gap-3">
+                      <div className="p-2.5 bg-red-50 dark:bg-red-950/40 text-red-600 rounded-xl">
+                        <XCircle className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold uppercase text-slate-400">Absent</p>
+                        <p className="text-base font-black text-red-600">{reportMetrics.totalAbsent}</p>
+                      </div>
+                    </div>
+
+                    <div className="card p-3.5 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-2xl flex items-center gap-3">
+                      <div className="p-2.5 bg-amber-50 dark:bg-amber-950/40 text-amber-600 rounded-xl">
+                        <Clock className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold uppercase text-slate-400">Late</p>
+                        <p className="text-base font-black text-amber-600">{reportMetrics.totalLate}</p>
+                      </div>
+                    </div>
+
+                    <div className="card p-3.5 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-2xl flex items-center gap-3">
+                      <div className="p-2.5 bg-purple-50 dark:bg-purple-950/40 text-purple-600 rounded-xl">
+                        <Sparkles className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <p className="text-[10px] font-bold uppercase text-slate-400">Overall Attendance</p>
+                        <p className="text-base font-black text-purple-600">{reportMetrics.overallPercentage}%</p>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Full Width Table View Card */}
+                <div className="card p-5 border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-2xl space-y-4 shadow-xs">
+                  <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                        Attendance Report – {officialReportQuery?.meta?.className || 'Class 10-A'} ({officialReportQuery?.meta?.subjectName || 'ALL SUBJECTS'})
+                      </h3>
+                      <p className="text-xs text-slate-500 font-mono">
+                        Period: {formatDate(reportStartDate)} to {formatDate(reportEndDate)}
+                      </p>
+                    </div>
+
+                    <span className="text-xs font-mono font-bold text-indigo-600 bg-indigo-50 dark:bg-indigo-950/40 px-3 py-1 rounded-lg">
+                      {officialReportQuery?.rows?.length || 0} Students
+                    </span>
+                  </div>
+
+                  {isLoadingOfficialReport ? (
+                    <div className="p-12 text-center">
+                      <Loader2 className="w-8 h-8 text-indigo-600 animate-spin mx-auto" />
+                    </div>
+                  ) : !officialReportQuery || !officialReportQuery.rows || officialReportQuery.rows.length === 0 ? (
+                    <div className="p-10 border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl text-center space-y-2">
+                      <AlertCircle className="w-10 h-10 text-amber-500 mx-auto" />
+                      <h4 className="text-sm font-bold text-slate-800 dark:text-slate-200">No attendance records found.</h4>
+                      <p className="text-xs text-slate-500 font-mono">No attendance sessions or entries exist for the selected filters.</p>
+                    </div>
+                  ) : (
+                    <div>
+                      {/* Mobile Cards */}
+                      <div className="block md:hidden space-y-3">
+                        {officialReportQuery.rows.map((r: any) => (
+                          <div key={r.studentId} className="p-4 border border-slate-200 dark:border-slate-800 rounded-xl space-y-2 bg-slate-50/50 dark:bg-slate-800/40">
+                            <div className="flex justify-between items-start">
+                              <div>
+                                <p className="font-extrabold text-slate-900 dark:text-white text-sm">{r.studentName}</p>
+                                <p className="text-xs font-mono text-indigo-600">{r.admissionNumber} • Roll #{r.rollNumber}</p>
+                              </div>
+                              <span className={`px-2.5 py-0.5 rounded-full font-black text-xs ${
+                                r.percentage >= 90
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                  : r.percentage >= 75
+                                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                                  : 'bg-red-100 text-red-800 dark:bg-red-950/40 dark:text-red-300'
+                              }`}>
+                                {r.percentage}%
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-4 gap-2 text-center text-xs font-mono pt-2 border-t border-slate-200 dark:border-slate-700">
+                              <div><span className="text-slate-400 text-[10px] block font-sans">Present</span><strong className="text-emerald-600">{r.presentCount}</strong></div>
+                              <div><span className="text-slate-400 text-[10px] block font-sans">Absent</span><strong className="text-red-600">{r.absentCount}</strong></div>
+                              <div><span className="text-slate-400 text-[10px] block font-sans">Late</span><strong className="text-amber-600">{r.lateCount}</strong></div>
+                              <div><span className="text-slate-400 text-[10px] block font-sans">Total</span><strong className="text-slate-700 dark:text-slate-200">{r.totalClasses}</strong></div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Desktop Table */}
+                      <div className="hidden md:block overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+                        <table className="w-full text-xs text-left border-collapse">
+                          <thead>
+                            <tr className="bg-slate-100 dark:bg-slate-800 font-bold uppercase text-[10px] tracking-wider text-slate-600 border-b border-slate-200 dark:border-slate-700">
+                              <th className="px-4 py-3 text-center w-12">#</th>
+                              <th className="px-4 py-3">Admission No</th>
+                              <th className="px-4 py-3">Student Name</th>
+                              <th className="px-4 py-3 text-center">Present</th>
+                              <th className="px-4 py-3 text-center">Absent</th>
+                              <th className="px-4 py-3 text-center">Late</th>
+                              <th className="px-4 py-3 text-center">Total Classes</th>
+                              <th className="px-4 py-3 text-right">Attendance %</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-medium">
+                            {officialReportQuery.rows.map((r: any) => (
+                              <tr key={r.studentId} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                                <td className="px-4 py-3.5 text-center font-mono text-slate-400">{r.slNo}</td>
+                                <td className="px-4 py-3.5 font-mono font-bold text-indigo-600">{r.admissionNumber}</td>
+                                <td className="px-4 py-3.5 font-extrabold text-slate-900 dark:text-white">{r.studentName}</td>
+                                <td className="px-4 py-3.5 text-center font-mono font-bold text-emerald-600">{r.presentCount}</td>
+                                <td className="px-4 py-3.5 text-center font-mono font-bold text-red-600">{r.absentCount}</td>
+                                <td className="px-4 py-3.5 text-center font-mono font-bold text-amber-600">{r.lateCount}</td>
+                                <td className="px-4 py-3.5 text-center font-mono font-bold text-slate-700 dark:text-slate-300">{r.totalClasses}</td>
+                                <td className="px-4 py-3.5 text-right font-black text-xs">
+                                  <span className={`px-2.5 py-0.5 rounded-full ${
+                                    r.percentage >= 90
+                                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                      : r.percentage >= 75
+                                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                                      : 'bg-red-100 text-red-800 dark:bg-red-950/40 dark:text-red-300'
+                                  }`}>
+                                    {r.percentage}%
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Dedicated Printable A4 Document Template (Only visible when printing) */}
+            {isReportGenerated && officialReportQuery && officialReportQuery.rows && officialReportQuery.rows.length > 0 && (
+              <div className="printable-document hidden print:block bg-white text-black p-6 space-y-4 font-sans">
+                {/* Official Institutional Header */}
+                <div className="flex items-center justify-between border-b-2 border-slate-900 pb-3">
+                  <div className="flex items-center gap-3">
+                    <img src="/logo/logo.jpeg" className="h-10 w-10 object-cover rounded" />
+                    <div>
+                      <h1 className="text-lg font-black tracking-tight text-slate-900 uppercase">INSPIRE EDUCATIONAL ACADEMY</h1>
+                      <p className="text-xs font-bold text-indigo-700 uppercase tracking-widest">OFFICIAL STUDENT ATTENDANCE REPORT</p>
+                    </div>
+                  </div>
+                  <div className="text-right text-[10px] font-mono text-slate-600">
+                    <p><strong>Generated On:</strong> {new Date().toLocaleDateString('en-GB')}</p>
+                    <p><strong>Generated By:</strong> {user?.username || 'Administrator'}</p>
+                  </div>
+                </div>
+
+                {/* Metadata Grid */}
+                <div className="grid grid-cols-4 gap-2 text-xs font-mono bg-slate-50 p-3 rounded border border-slate-200">
+                  <div><span className="text-slate-500 font-sans block text-[10px]">Academic Year</span><strong>{officialReportQuery.meta?.academicYearName || selectedAcademicYear?.name}</strong></div>
+                  <div><span className="text-slate-500 font-sans block text-[10px]">Class</span><strong>{officialReportQuery.meta?.className || reportClasses.find((c: any) => c.id === reportClassId)?.name}</strong></div>
+                  <div><span className="text-slate-500 font-sans block text-[10px]">Subject</span><strong>{officialReportQuery.meta?.subjectName || 'ALL SUBJECTS'}</strong></div>
+                  <div><span className="text-slate-500 font-sans block text-[10px]">Date Period</span><strong>{formatDate(reportStartDate)} to {formatDate(reportEndDate)}</strong></div>
+                </div>
+
+                {/* Summary KPI Pills */}
+                {reportMetrics && (
+                  <div className="flex items-center justify-between bg-slate-100 p-2.5 rounded text-xs font-mono font-bold">
+                    <span>Total Students: <strong>{reportMetrics.totalStudents}</strong></span>
+                    <span>Total Conducted Classes: <strong>{reportMetrics.totalConducted}</strong></span>
+                    <span>Present: <strong className="text-emerald-700">{reportMetrics.totalPresent}</strong></span>
+                    <span>Absent: <strong className="text-red-700">{reportMetrics.totalAbsent}</strong></span>
+                    <span>Late: <strong className="text-amber-700">{reportMetrics.totalLate}</strong></span>
+                    <span>Overall Attendance: <strong className="text-indigo-800">{reportMetrics.overallPercentage}%</strong></span>
+                  </div>
+                )}
+
+                {/* Printable Attendance Table */}
+                <table className="w-full text-xs text-left border-collapse border border-slate-300">
+                  <thead>
+                    <tr className="bg-slate-200 font-bold uppercase text-[10px] text-slate-800 border-b border-slate-300">
+                      <th className="px-3 py-2 border border-slate-300 text-center w-10">#</th>
+                      <th className="px-3 py-2 border border-slate-300">Admission No</th>
+                      <th className="px-3 py-2 border border-slate-300">Roll No</th>
+                      <th className="px-3 py-2 border border-slate-300">Student Name</th>
+                      <th className="px-3 py-2 border border-slate-300 text-center">Present</th>
+                      <th className="px-3 py-2 border border-slate-300 text-center">Absent</th>
+                      <th className="px-3 py-2 border border-slate-300 text-center">Late</th>
+                      <th className="px-3 py-2 border border-slate-300 text-center">Total Classes</th>
+                      <th className="px-3 py-2 border border-slate-300 text-right">Attendance %</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {officialReportQuery.rows.map((r: any) => (
+                      <tr key={r.studentId} className="border-b border-slate-200">
+                        <td className="px-3 py-2 border border-slate-200 text-center font-mono">{r.slNo}</td>
+                        <td className="px-3 py-2 border border-slate-200 font-mono font-bold">{r.admissionNumber}</td>
+                        <td className="px-3 py-2 border border-slate-200 font-mono">{r.rollNumber}</td>
+                        <td className="px-3 py-2 border border-slate-200 font-bold">{r.studentName}</td>
+                        <td className="px-3 py-2 border border-slate-200 text-center font-mono font-bold text-emerald-800">{r.presentCount}</td>
+                        <td className="px-3 py-2 border border-slate-200 text-center font-mono font-bold text-red-800">{r.absentCount}</td>
+                        <td className="px-3 py-2 border border-slate-200 text-center font-mono font-bold text-amber-800">{r.lateCount}</td>
+                        <td className="px-3 py-2 border border-slate-200 text-center font-mono">{r.totalClasses}</td>
+                        <td className="px-3 py-2 border border-slate-200 text-right font-black font-mono">{r.percentage}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                {/* Printable Disclaimer Footer */}
+                <div className="pt-4 border-t border-slate-300 flex justify-between items-center text-[9px] font-mono text-slate-500">
+                  <p>This is a computer-generated official attendance report. No signature required.</p>
+                  <p className="font-bold uppercase">INSPIRE EDUCATIONAL ACADEMY</p>
+                </div>
+              </div>
+            )}
           </div>
         )}
 

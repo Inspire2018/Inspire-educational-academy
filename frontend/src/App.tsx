@@ -42,15 +42,21 @@ import LoginPage from './features/auth/pages/LoginPage';
 const UnauthorizedPage = () => <div className="p-8 text-center text-red-500"><h1 className="text-2xl font-bold">403 - Unauthorized</h1></div>;
 const NotFoundPage = () => <div className="p-8 text-center"><h1 className="text-2xl font-bold">404 - Not Found</h1></div>;
 
+import { AcademicYearProvider } from './contexts/AcademicYearContext';
+
+import { ScrollToTop } from './components/ui/ScrollToTop';
+
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ErrorBoundary>
         <ThemeProvider>
           <AuthProvider>
-            <Toaster position="top-right" toastOptions={{ duration: 4000 }} />
-            <Router>
-              <Routes>
+            <AcademicYearProvider>
+              <Toaster position="top-right" toastOptions={{ duration: 4000 }} />
+              <Router>
+                <ScrollToTop />
+                <Routes>
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/unauthorized" element={<UnauthorizedPage />} />
                 
@@ -102,7 +108,8 @@ function App() {
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </Router>
-          </AuthProvider>
+          </AcademicYearProvider>
+        </AuthProvider>
         </ThemeProvider>
       </ErrorBoundary>
     </QueryClientProvider>

@@ -339,14 +339,92 @@ export class StudentService {
   }
 
   static async updateStudent(id: string, data: any) {
-    await this.getStudentById(id);
+    const student = await this.getStudentById(id);
 
-    return await prisma.studentProfile.update({
-      where: { id },
-      data,
-      include: {
-        user: { select: { username: true, email: true, isActive: true } },
+    const { 
+      classId, academicYearId, email, fatherName, motherName, parentPhone, 
+      guardianName, guardianPhone, guardianEmail, houseAddress, dateOfBirth, admissionDate,
+      ...profileData 
+    } = data;
+
+    return await prisma.$transaction(async (tx) => {
+      const cleanProfileData: any = { ...profileData };
+      if (dateOfBirth) cleanProfileData.dateOfBirth = new Date(dateOfBirth);
+      if (admissionDate) cleanProfileData.admissionDate = new Date(admissionDate);
+      if (fatherName !== undefined) cleanProfileData.fatherName = fatherName;
+      if (motherName !== undefined) cleanProfileData.motherName = motherName;
+      if (parentPhone !== undefined) cleanProfileData.parentPhone = parentPhone;
+      if (houseAddress !== undefined) cleanProfileData.houseAddress = houseAddress;
+
+      // 1. Update StudentProfile WITHOUT classId
+      const updatedProfile = await tx.studentProfile.update({
+        where: { id },
+        data: cleanProfileData,
+        include: {
+          user: { select: { id: true, username: true, email: true, isActive: true } },
+          parent: { include: { user: { select: { username: true } } } },
+          enrollments: { include: { class: true, academicYear: true } }
+        }
+      });
+
+      // 2. Update ParentProfile if parent attributes passed
+      if (student.parentId && (fatherName || motherName || parentPhone)) {
+        await tx.parentProfile.update({
+          where: { id: student.parentId },
+          data: {
+            ...(fatherName ? { fatherName, guardianName: fatherName } : {}),
+            ...(motherName ? { motherName } : {}),
+            ...(parentPhone ? { phonePrimary: parentPhone } : {}),
+          }
+        });
       }
+
+      // 3. Handle class assignment update inside StudentEnrollment
+      if (classId) {
+        let targetAcademicYearId = academicYearId;
+        if (!targetAcademicYearId) {
+          let activeYear = await tx.academicYear.findFirst({ where: { isActive: true } });
+          if (!activeYear) activeYear = await tx.academicYear.findFirst({ orderBy: { startDate: 'desc' } });
+          targetAcademicYearId = activeYear?.id;
+        }
+
+        if (targetAcademicYearId) {
+          const existingEnrollment = await tx.studentEnrollment.findFirst({
+            where: { studentId: id, academicYearId: targetAcademicYearId }
+          });
+
+          if (existingEnrollment) {
+            await tx.studentEnrollment.update({
+              where: { id: existingEnrollment.id },
+              data: { classId }
+            });
+          } else {
+            const count = await tx.studentEnrollment.count({ where: { classId } });
+            await tx.studentEnrollment.create({
+              data: {
+                studentId: id,
+                classId,
+                academicYearId: targetAcademicYearId,
+                rollNumber: String(count + 1)
+              }
+            });
+          }
+        }
+      }
+
+      // 4. Audit Log
+      await tx.auditLog.create({
+        data: {
+          actorId: student.userId || 'system',
+          entity: 'StudentProfile',
+          entityId: id,
+          action: 'UPDATE',
+          newValue: { ...cleanProfileData, classId },
+          ipAddress: '127.0.0.1'
+        }
+      });
+
+      return updatedProfile;
     });
   }
 
@@ -491,40 +569,20 @@ export class StudentService {
       throw new AppError(400, 'VALIDATION_001', 'Invalid promotion payload.');
     }
 
-    const processed = [];
-    for (const item of promotions) {
-      const { studentId, action, targetClassId } = item;
-      const student = await prisma.studentProfile.findUnique({ where: { id: studentId } });
-      if (!student) continue;
+    return await prisma.$transaction(async (tx) => {
+      const processed = [];
+      for (const item of promotions) {
+        const { studentId, action, targetClassId } = item;
+        const student = await tx.studentProfile.findUnique({ where: { id: studentId } });
+        if (!student) continue;
 
-      if (action === 'PROMOTE') {
-        if (!targetClassId) continue;
-        await prisma.studentProfile.update({
-          where: { id: studentId },
-          data: { status: 'ACTIVE' }
-        });
-        await prisma.studentEnrollment.upsert({
-          where: {
-            studentId_academicYearId: {
-              studentId,
-              academicYearId: targetAcademicYearId
-            }
-          },
-          create: {
-            studentId,
-            classId: targetClassId,
-            academicYearId: targetAcademicYearId,
-            rollNumber: '1',
-            status: 'ACTIVE'
-          },
-          update: {
-            classId: targetClassId,
-            status: 'ACTIVE'
-          }
-        });
-      } else if (action === 'REPEAT') {
-        if (targetClassId) {
-          await prisma.studentEnrollment.upsert({
+        if (action === 'PROMOTE') {
+          if (!targetClassId) continue;
+          await tx.studentProfile.update({
+            where: { id: studentId },
+            data: { status: 'ACTIVE' }
+          });
+          await tx.studentEnrollment.upsert({
             where: {
               studentId_academicYearId: {
                 studentId,
@@ -536,34 +594,66 @@ export class StudentService {
               classId: targetClassId,
               academicYearId: targetAcademicYearId,
               rollNumber: '1',
-              status: 'REPEAT'
+              status: 'ACTIVE'
             },
             update: {
               classId: targetClassId,
-              status: 'REPEAT'
+              status: 'ACTIVE'
             }
           });
+        } else if (action === 'REPEAT') {
+          if (targetClassId) {
+            await tx.studentEnrollment.upsert({
+              where: {
+                studentId_academicYearId: {
+                  studentId,
+                  academicYearId: targetAcademicYearId
+                }
+              },
+              create: {
+                studentId,
+                classId: targetClassId,
+                academicYearId: targetAcademicYearId,
+                rollNumber: '1',
+                status: 'REPEAT'
+              },
+              update: {
+                classId: targetClassId,
+                status: 'REPEAT'
+              }
+            });
+          }
+        } else if (action === 'PASSED_OUT') {
+          await tx.studentProfile.update({
+            where: { id: studentId },
+            data: { status: 'GRADUATED' }
+          });
+        } else if (action === 'TRANSFERRED') {
+          await tx.studentProfile.update({
+            where: { id: studentId },
+            data: { status: 'TRANSFERRED' }
+          });
+        } else if (action === 'DROPPED_OUT') {
+          await tx.studentProfile.update({
+            where: { id: studentId },
+            data: { status: 'LEFT' }
+          });
         }
-      } else if (action === 'PASSED_OUT') {
-        await prisma.studentProfile.update({
-          where: { id: studentId },
-          data: { status: 'GRADUATED' }
-        });
-      } else if (action === 'TRANSFERRED') {
-        await prisma.studentProfile.update({
-          where: { id: studentId },
-          data: { status: 'TRANSFERRED' }
-        });
-      } else if (action === 'DROPPED_OUT') {
-        await prisma.studentProfile.update({
-          where: { id: studentId },
-          data: { status: 'LEFT' }
-        });
+
+        processed.push(studentId);
       }
 
-      processed.push(studentId);
-    }
+      await tx.auditLog.create({
+        data: {
+          actorId: 'system',
+          entity: 'StudentEnrollment',
+          action: 'CREATE',
+          newValue: { targetAcademicYearId, count: processed.length },
+          ipAddress: '127.0.0.1'
+        }
+      });
 
-    return { promotedCount: processed.length };
+      return { promotedCount: processed.length };
+    });
   }
 }

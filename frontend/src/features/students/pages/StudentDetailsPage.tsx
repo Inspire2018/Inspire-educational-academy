@@ -151,7 +151,7 @@ export const StudentDetailsPage: React.FC = () => {
                 <p className="text-sm font-medium text-gray-900 dark:text-gray-100">{student.parent?.fatherName || student.fatherName || 'N/A'}</p>
               </div>
               <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400">Mother's Name</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">Mohalla / Masjid</p>
                 <p className="text-sm font-medium text-gray-900 dark:text-gray-100">{student.parent?.motherName || student.motherName || 'N/A'}</p>
               </div>
               <div>
@@ -172,6 +172,36 @@ export const StudentDetailsPage: React.FC = () => {
                 <p className="text-xs text-gray-500 dark:text-gray-400">House Address</p>
                 <p className="text-sm font-medium text-gray-900 dark:text-gray-100">{student.houseAddress || 'N/A'}</p>
               </div>
+            </div>
+
+            <div className="w-full h-px bg-gray-100 dark:bg-gray-700 my-6"></div>
+
+            <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
+              <GraduationCap className="w-5 h-5 text-indigo-600" /> Academic Journey Timeline
+            </h3>
+            <div className="space-y-3">
+              {student.enrollments && student.enrollments.length > 0 ? (
+                student.enrollments.map((en: any, idx: number) => (
+                  <div key={en.id || idx} className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200/70 dark:border-slate-700 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 font-extrabold flex items-center justify-center text-xs font-mono shrink-0">
+                        {idx + 1}
+                      </div>
+                      <div>
+                        <p className="text-sm font-bold text-slate-900 dark:text-white">{en.class?.name || 'Class Record'}</p>
+                        <p className="text-xs text-slate-500 font-mono">Academic Year: {en.academicYear?.name || 'Session'}</p>
+                      </div>
+                    </div>
+                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                      en.academicYear?.isActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300'
+                    }`}>
+                      {en.academicYear?.isActive ? 'Current Active' : 'Completed'}
+                    </span>
+                  </div>
+                ))
+              ) : (
+                <p className="text-xs text-slate-400 italic">No enrollment history records found.</p>
+              )}
             </div>
           </div>
         )}

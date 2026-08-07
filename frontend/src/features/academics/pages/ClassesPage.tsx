@@ -13,30 +13,35 @@ export const ClassesPage = () => {
   const queryClient = useQueryClient();
 
   // Queries
-  const { data: rawClasses = [], isLoading: isLoadingClasses } = useQuery({
+  const { data: rawClassesData = [], isLoading: isLoadingClasses } = useQuery({
     queryKey: ['classes'],
     queryFn: async () => (await apiClient.get('/classes')).data.data
   });
+
+  const rawClasses = Array.isArray(rawClassesData) ? rawClassesData : (rawClassesData?.data || []);
 
   // For TEACHER role: filter classes to only assigned classes
   const classes = user?.role === 'TEACHER'
     ? rawClasses.filter((c: any) => c.teacherId === (user as any).teacherProfile?.id || c.teacher?.id === (user as any).teacherProfile?.id || c.teacher?.userId === user.id)
     : rawClasses;
   
-  const { data: years = [] } = useQuery({
+  const { data: yearsData = [] } = useQuery({
     queryKey: ['academic-years'],
     queryFn: async () => (await apiClient.get('/classes/academic-years')).data.data
   });
+  const years = Array.isArray(yearsData) ? yearsData : (yearsData?.data || []);
 
-  const { data: teachers = [] } = useQuery({
+  const { data: teachersData = [] } = useQuery({
     queryKey: ['teachers'],
     queryFn: async () => (await apiClient.get('/teachers')).data.data
   });
+  const teachers = Array.isArray(teachersData) ? teachersData : (teachersData?.data || []);
 
-  const { data: students = [] } = useQuery({
-    queryKey: ['students'],
-    queryFn: async () => (await apiClient.get('/students')).data.data
+  const { data: studentsData = [] } = useQuery({
+    queryKey: ['students-enroll-list'],
+    queryFn: async () => (await apiClient.get('/students?limit=1000')).data.data
   });
+  const students = Array.isArray(studentsData) ? studentsData : (studentsData?.data || []);
 
   // Modal & Form States
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);

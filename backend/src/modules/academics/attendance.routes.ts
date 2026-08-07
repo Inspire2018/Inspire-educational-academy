@@ -15,6 +15,7 @@ router.get('/course-summary', AttendanceController.getCourseSummary);
 router.get('/course-detail', AttendanceController.getCourseDetail);
 router.get('/today-status', AttendanceController.getTodayAttendanceStatus);
 router.get('/report', AttendanceController.getMonthlyReport);
+router.get('/official-report', AttendanceController.getOfficialReport);
 router.post('/:id/lock', authorize(P.ATTENDANCE_UPDATE), AttendanceController.lockAttendance);
 
 export default router;

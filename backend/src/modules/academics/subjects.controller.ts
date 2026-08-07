@@ -21,6 +21,15 @@ export class SubjectsController {
     }
   }
 
+  static async updateSubject(req: Request, res: Response) {
+    try {
+      const subject = await SubjectsService.updateSubject(req.params.id as string, req.body);
+      res.status(200).json(ApiResponse.success(subject, 'Subject updated successfully'));
+    } catch (error: any) {
+      res.status(400).json(ApiResponse.error('ERROR', error.message));
+    }
+  }
+
   static async assignToClass(req: Request, res: Response) {
     try {
       const { classId, subjectId, isOptional } = req.body;

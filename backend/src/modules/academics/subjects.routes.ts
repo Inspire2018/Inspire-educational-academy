@@ -15,6 +15,7 @@ router.post('/assign-class', authorize(P.SYSTEM_MANAGE), SubjectsController.assi
 router.delete('/class-subject/:classSubjectId', authorize(P.SYSTEM_MANAGE), SubjectsController.unmapFromClass);
 router.post('/assign-teacher', authorize(P.SYSTEM_MANAGE), SubjectsController.assignTeacher);
 router.get('/roster', SubjectsController.getRoster);
+router.put('/:id', authorize(P.SYSTEM_MANAGE), SubjectsController.updateSubject);
 router.delete('/:id', authorize(P.SYSTEM_MANAGE), SubjectsController.deleteSubject);
 
 export default router;

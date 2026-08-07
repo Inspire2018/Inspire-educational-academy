@@ -73,4 +73,16 @@ export class AttendanceController {
     const report = await AttendanceService.getMonthlyReport(month as string, classId as string);
     res.status(200).json(ApiResponse.success(report, 'Monthly attendance report retrieved successfully'));
   });
+
+  static getOfficialReport = catchAsync(async (req: any, res: Response) => {
+    const { academicYearId, classId, subjectId, startDate, endDate } = req.query;
+    const report = await AttendanceService.getOfficialReport({
+      academicYearId: academicYearId as string,
+      classId: classId as string,
+      subjectId: subjectId as string,
+      startDateStr: startDate as string,
+      endDateStr: endDate as string
+    });
+    res.status(200).json(ApiResponse.success(report, 'Official attendance report generated successfully'));
+  });
 }
